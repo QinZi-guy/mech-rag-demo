@@ -33,3 +33,11 @@ manual.pdf
 
 # ===== 其它 =====
 *.log
+
+# ===== ChromaDB 本地向量库（自动生成，体积大，不要上传）=====
+chroma_db/
+_chroma_test/
+
+# ===== 上传用的临时整理目录（整理完可以删）=====
+github_upload/
+github_upload.zip

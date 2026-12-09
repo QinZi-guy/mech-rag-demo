@@ -2,6 +2,9 @@
 streamlit>=1.30
 openai>=1.0
 PyPDF2>=3.0
+chromadb>=1.0
 
 # 说明：
-# 检索部分（retriever.py）只用 Python 标准库，不需要 jieba / langchain / 向量库。
+# - chromadb 用来存向量、做语义检索
+# - embedding 通过 OpenAI 兼容接口调用阿里云百炼，不需要再装 dashscope SDK
+# - retriever.py 里的关键词检索只用 Python 标准库
