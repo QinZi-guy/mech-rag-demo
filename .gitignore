@@ -1,0 +1,35 @@
+# ===== Python =====
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.egg-info/
+.venv/
+venv/
+env/
+.python-version
+
+# ===== 密钥 / 环境变量（绝对不要上传）=====
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+
+# ===== IDE / 系统 =====
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ===== 本项目体积大的文件 =====
+# 手册 PDF 有 68 MB，超过 GitHub 建议的 50 MB，
+# 而且这是有版权的出版物，不建议放到公开仓库。
+# 需要让程序跑起来的话，把 PDF 放在本地就行（app.py 会自动找）。
+manual.PDF
+manual.pdf
+*.pdf
+*.PDF
+
+# ===== 其它 =====
+*.log

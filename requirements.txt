@@ -1,0 +1,7 @@
+# ===== 依赖（装好这些就能跑）=====
+streamlit>=1.30
+openai>=1.0
+PyPDF2>=3.0
+
+# 说明：
+# 检索部分（retriever.py）只用 Python 标准库，不需要 jieba / langchain / 向量库。
