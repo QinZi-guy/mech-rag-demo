@@ -38,6 +38,9 @@ DASHSCOPE_BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
 # 向量模型（你说的 qwen3.7-text-embedding-flash 确实是百炼的正式模型名）
 EMBEDDING_MODEL = "qwen3.7-text-embedding-flash"
 
+# 集合名字：一个库里只放一份文档，换文档就整份替换，避免新旧内容混在一起
+COLLECTION_NAME = "manual_chunks"
+
 # 这个模型单次请求最多 20 条
 BATCH_SIZE = 20
 
@@ -138,11 +141,12 @@ def build_collection(
     chunks,
     api_key: str,
     persist_dir: str = DEFAULT_PERSIST_DIR,
-    collection_name: str = "manual_chunks",
+    collection_name: str = COLLECTION_NAME,
     model: str = EMBEDDING_MODEL,
     dimensions=None,
     force_rebuild: bool = False,
     on_progress=None,
+    source_name: str = "",
 ):
     """
     把 chunks 存进 ChromaDB（持久化到 persist_dir 文件夹），返回 (collection, reused)。
@@ -153,7 +157,12 @@ def build_collection(
 
     判断要不要重建，看两件事：
         1. 条数是否和 chunks 一样（防止上次写到一半崩了）
-        2. 内容指纹是否一样（PDF 或 embedding 模型换了就要重建）
+        2. 内容指纹是否一样（换了 PDF 或换了 embedding 模型就要重建）
+
+    换了一份文档时，旧的数据会被整个删掉再写新的，
+    所以不会出现“两份 PDF 的片段混在一起”的情况。
+
+    source_name 只用于在界面上显示“当前是哪个文件”，不参与指纹判断。
     """
     os.makedirs(persist_dir, exist_ok=True)
     client = chromadb.PersistentClient(path=persist_dir)   # 持久化模式：数据落在磁盘上
@@ -184,7 +193,11 @@ def build_collection(
 
     collection = client.create_collection(
         name=collection_name,
-        metadata={"hnsw:space": "cosine", "signature": signature},
+        metadata={
+            "hnsw:space": "cosine",
+            "signature": signature,
+            "source": source_name or "unknown",
+        },
     )
 
     # 算向量（分批，3429 块大约 172 次请求）
@@ -213,6 +226,49 @@ def build_collection(
         )
 
     return collection, False
+
+
+# ---------------------------------------------------------------------------
+# 2.5 清空 / 查看数据库
+# ---------------------------------------------------------------------------
+
+def clear_database(persist_dir: str = DEFAULT_PERSIST_DIR, collection_name: str = COLLECTION_NAME):
+    """
+    清空本地向量库（换文档之前点一下，保证不会和旧数据混在一起）。
+
+    做法：如果有 collection 就删掉；没有就什么都不做。
+    删完之后，下次提问会自动按当前这份 PDF 重新建库。
+    """
+    os.makedirs(persist_dir, exist_ok=True)
+    client = chromadb.PersistentClient(path=persist_dir)
+    deleted = False
+    try:
+        client.delete_collection(collection_name)
+        deleted = True
+    except Exception:                                   # noqa: BLE001
+        deleted = False                                 # 本来就没有，不用管
+    return deleted
+
+
+def database_info(persist_dir: str = DEFAULT_PERSIST_DIR, collection_name: str = COLLECTION_NAME):
+    """
+    查看本地库里现在存的是什么，返回：
+        {"count": 条数, "source": 文件名, "signature": 指纹}
+    库里没有东西时返回 count=0。
+    """
+    os.makedirs(persist_dir, exist_ok=True)
+    client = chromadb.PersistentClient(path=persist_dir)
+    try:
+        collection = client.get_collection(collection_name)
+    except Exception:                                   # noqa: BLE001
+        return {"count": 0, "source": None, "signature": None}
+
+    metadata = collection.metadata or {}
+    return {
+        "count": collection.count(),
+        "source": metadata.get("source"),
+        "signature": metadata.get("signature"),
+    }
 
 
 # ---------------------------------------------------------------------------

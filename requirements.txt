@@ -1,5 +1,7 @@
 # ===== 依赖（装好这些就能跑）=====
-streamlit>=1.30
+# 蓝图主题的 CSS 依赖 Streamlit 1.68 的 DOM（data-testid / st-key-*），
+# 所以这里锁到当前验证过的版本；升级 Streamlit 后请先检查页面样式。
+streamlit==1.68.0
 openai>=1.0
 PyPDF2>=3.0
 chromadb>=1.0

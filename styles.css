@@ -1,0 +1,538 @@
+/* ==========================================================================
+   机械知识助手 · 蓝图工坊主题（方案 C）
+   --------------------------------------------------------------------------
+   思路：
+   1. .stApp 铺“坐标纸”背景；
+   2. .stAppViewContainer 做成悬浮的白色图纸框；
+   3. 顶栏、对话区、输入框都放在这张“图纸”里；
+   4. 尽量只依赖 data-testid 和 st-key-* 这些稳定钩子，
+      不写死 Streamlit 的 emotion 哈希类名。
+   ========================================================================== */
+
+:root {
+  --bp-blue: #1D4ED8;
+  --bp-blue-deep: #12305F;
+  --bp-ink: #13233C;
+  --bp-body: #27384F;
+  --bp-muted: #5F728C;
+  --bp-faint: #8195AE;
+  --bp-line: #D9E4F2;
+  --bp-line-soft: #E5EDF8;
+  --bp-sheet: #FCFDFF;
+  --bp-bg: #E9EFF7;
+  --bp-mono: Consolas, "Cascadia Mono", "Courier New", monospace;
+}
+
+/* ---------- 页面底色：坐标纸 + 顶部柔光 ---------- */
+html, body {
+  background: var(--bp-bg) !important;
+}
+.stApp {
+  background:
+    radial-gradient(1100px 560px at 50% -12%, rgba(255, 255, 255, .95), rgba(255, 255, 255, 0) 68%),
+    radial-gradient(#C6D4E5 1px, transparent 1px) 0 0 / 22px 22px,
+    var(--bp-bg) !important;
+  font-family: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
+}
+
+/* ---------- 整页做成悬浮图纸框 ---------- */
+.stAppViewContainer {
+  position: fixed !important;
+  top: 24px !important;
+  bottom: 24px !important;
+  left: 0 !important;
+  right: 0 !important;
+  width: min(1120px, calc(100% - 56px)) !important;
+  height: auto !important;
+  margin: 0 auto !important;
+  background: var(--bp-sheet) !important;
+  border: 1px solid #D3DFEE !important;
+  border-radius: 18px !important;
+  box-shadow: 0 34px 90px rgba(23, 52, 97, .13), 0 2px 0 rgba(255, 255, 255, .7) inset !important;
+  overflow: hidden !important;
+}
+
+/* 图纸顶端的蓝色渐变线 */
+.stAppViewContainer::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 3px;
+  background: linear-gradient(90deg, #1D4ED8, #6D9BF0 42%, #DCE8FA);
+  z-index: 60;
+  pointer-events: none;
+}
+
+/* 隐藏 Streamlit 自带顶栏 / 侧栏 / 部署按钮 */
+[data-testid="stHeader"],
+[data-testid="stToolbar"],
+[data-testid="stSidebar"],
+[data-testid="stSidebarCollapsedControl"] {
+  display: none !important;
+}
+
+/* ---------- 主滚动区 ---------- */
+/* 固定外框后，主区域要按外框高度收缩，而不是继续按 100vh 撑开 */
+.stAppViewContainer > div {
+  height: 100% !important;
+  min-height: 0 !important;
+}
+main#stMain {
+  height: 100% !important;
+  padding: 0 !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  scrollbar-width: thin;
+  scrollbar-color: #CBD8E8 transparent;
+}
+main#stMain::-webkit-scrollbar { width: 6px; }
+main#stMain::-webkit-scrollbar-thumb { background: #CBD8E8; border-radius: 3px; }
+main#stMain::-webkit-scrollbar-track { background: transparent; }
+
+[data-testid="stMainBlockContainer"] {
+  width: 100% !important;
+  max-width: none !important;
+  padding: 0 0 122px 0 !important;
+  margin: 0 !important;
+}
+/* 根纵向块默认 16px 间距会把注入的 <style> 也算进去，导致顶部多出一截 */
+[data-testid="stMainBlockContainer"] > div[data-testid="stVerticalBlock"] {
+  gap: 0 !important;
+}
+
+/* ---------- 顶栏 ---------- */
+/* Streamlit 会给容器套一层与内容同高的 wrapper，sticky 必须加在 wrapper 上，
+   加在里面的 .st-key-topbar 上会因为父级只有 57px 高而失效。 */
+div:has(> .st-key-topbar) {
+  position: sticky !important;
+  top: 0 !important;
+  z-index: 30;
+  background: var(--bp-sheet);
+}
+.st-key-topbar {
+  position: relative !important;
+  top: auto !important;
+  z-index: 30;
+  padding: 11px 24px !important;
+  background: rgba(252, 253, 255, .96) !important;
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--bp-line-soft);
+  gap: 0 !important;
+}
+.st-key-topbar [data-testid="stHorizontalBlock"] {
+  align-items: center !important;
+  gap: 12px !important;
+}
+.st-key-topbar [data-testid="stVerticalBlock"] { gap: 0 !important; }
+
+.bp-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.bp-logo {
+  width: 27px; height: 27px; flex: none;
+  border-radius: 7px;
+  background: var(--bp-blue);
+  color: #fff;
+  display: grid; place-items: center;
+  box-shadow: 0 5px 12px rgba(29, 78, 216, .22);
+}
+.bp-brand-name { font-size: 14px; font-weight: 700; line-height: 1.2; color: var(--bp-ink); letter-spacing: .2px; }
+.bp-brand-sub {
+  font-family: var(--bp-mono);
+  font-size: 8px; letter-spacing: 1.6px; color: #8CA0BA; margin-top: 2px;
+}
+
+/* 文档胶囊 */
+.st-key-doc_pop [data-testid="stPopoverButton"] {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 8px !important;
+  width: auto !important;
+  max-width: 100%;
+  min-height: 34px !important;
+  padding: 4px 9px !important;
+  background: #F7FAFF !important;
+  border: 1px solid var(--bp-line) !important;
+  border-radius: 8px !important;
+  box-shadow: none !important;
+  color: #1B2E49 !important;
+}
+.st-key-doc_pop [data-testid="stPopoverButton"]::before {
+  content: "DOC·01";
+  flex: none;
+  font-family: var(--bp-mono);
+  font-size: 8.5px;
+  letter-spacing: .8px;
+  color: #fff;
+  background: var(--bp-blue);
+  border-radius: 4px;
+  padding: 2px 5px;
+}
+.st-key-doc_pop [data-testid="stPopoverButton"] p {
+  font-family: var(--bp-mono) !important;
+  font-size: 10.5px !important;
+  letter-spacing: .2px;
+  color: #1B2E49 !important;
+  margin: 0 !important;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.st-key-doc_pop [data-testid="stPopoverButton"] [data-testid="stIconMaterial"] { display: none !important; }
+
+/* 设置按钮 */
+.st-key-settings_pop {
+  display: flex !important;
+  justify-content: flex-end !important;
+}
+.st-key-settings_pop [data-testid="stPopoverButton"] {
+  width: 32px !important;
+  height: 32px !important;
+  min-height: 32px !important;
+  padding: 0 !important;
+  justify-content: center !important;
+  background: #F7FAFF !important;
+  border: 1px solid var(--bp-line) !important;
+  border-radius: 8px !important;
+  box-shadow: none !important;
+  color: #5F728C !important;
+}
+.st-key-settings_pop [data-testid="stPopoverButton"] p {
+  font-size: 15px !important;
+  line-height: 1 !important;
+  margin: 0 !important;
+}
+.st-key-settings_pop [data-testid="stPopoverButton"] [data-testid="stIconMaterial"] { display: none !important; }
+
+/* 状态 */
+.bp-status {
+  display: flex; align-items: center; justify-content: flex-end; gap: 7px;
+  font-family: var(--bp-mono);
+  font-size: 9px; letter-spacing: .8px; color: #7C90A9;
+  white-space: nowrap;
+}
+.bp-status i {
+  width: 5px; height: 5px; border-radius: 50%;
+  background: #2E8B67;
+  box-shadow: 0 0 0 3px rgba(46, 139, 103, .12);
+}
+.bp-status.is-busy i { background: #D97706; box-shadow: 0 0 0 3px rgba(217, 119, 6, .14); animation: bp-pulse 1.2s ease-in-out infinite; }
+.bp-status.is-warn i { background: #D97706; box-shadow: 0 0 0 3px rgba(217, 119, 6, .14); }
+.bp-status.is-muted { color: #A2B4CA; }
+.bp-status.is-muted i { background: #B9C8DA; box-shadow: none; }
+@keyframes bp-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+
+.bp-doc-empty {
+  font-family: var(--bp-mono);
+  font-size: 9px; letter-spacing: .8px; color: #A2B4CA;
+}
+
+/* ---------- 对话区 ---------- */
+.st-key-chat {
+  width: 100% !important;
+  max-width: 800px !important;
+  margin: 0 auto !important;
+  padding: 12px 0 0 !important;
+  gap: 16px !important;
+}
+
+/* 消息外壳：去掉 Streamlit 默认灰底和内边距 */
+[data-testid="stChatMessage"] {
+  background: transparent !important;
+  border: none !important;
+  padding: 0 !important;
+  gap: 0 !important;
+  border-radius: 0 !important;
+}
+/* 隐藏自带头像，改用消息里的自定义抬头 */
+[data-testid="stChatMessage"] > div[aria-hidden="true"] { display: none !important; }
+
+[data-testid="stChatMessageContent"] {
+  width: 100%;
+  height: auto !important;
+  border-radius: 0;
+}
+/* Streamlit 给内容区的纵向块写了 height:100%，会把气泡压扁，这里放开 */
+[data-testid="stChatMessageContent"] > div[data-testid="stVerticalBlock"] {
+  gap: 8px !important;
+  height: auto !important;
+  flex: 0 0 auto !important;
+}
+[data-testid="stChatMessageContent"] [data-testid="stElementContainer"],
+[data-testid="stChatMessageContent"] [data-testid="stMarkdown"],
+[data-testid="stChatMessageContent"] [data-testid="stMarkdownContainer"] {
+  height: auto !important;
+  min-height: 0 !important;
+  margin: 0 !important;   /* Streamlit 默认 margin-bottom:-1rem，会把气泡压矮 16px */
+}
+
+/* 用户消息：右侧蓝色气泡 */
+[data-testid="stChatMessageContent"][aria-label="Chat message from user"] {
+  flex: 0 1 auto !important;
+  width: fit-content !important;
+  max-width: 74%;
+  min-width: 0;
+  margin-left: auto !important;
+  margin-right: 0 !important;
+  padding: 9px 14px !important;
+  background: var(--bp-blue) !important;
+  border: none !important;
+  border-radius: 13px 13px 3px 13px !important;
+  box-shadow: 0 8px 18px rgba(29, 78, 216, .18);
+}
+[data-testid="stChatMessageContent"][aria-label="Chat message from user"] p,
+[data-testid="stChatMessageContent"][aria-label="Chat message from user"] li {
+  color: #fff !important;
+  font-size: 13.5px !important;
+  line-height: 1.65 !important;
+  margin: 0 !important;
+}
+
+/* AI 消息：白色“图纸卡片” */
+[data-testid="stChatMessageContent"][aria-label="Chat message from assistant"] {
+  flex: 1 1 100% !important;
+  padding: 15px 18px 16px !important;
+  background: #FFFFFF !important;
+  border: 1px solid #D8E2F2 !important;
+  border-radius: 12px !important;
+  box-shadow: 0 10px 26px rgba(23, 52, 97, .05);
+}
+[data-testid="stChatMessageContent"][aria-label="Chat message from assistant"] p {
+  font-size: 13.5px !important;
+  line-height: 1.75 !important;
+  color: var(--bp-body) !important;
+  margin: 0 0 8px 0 !important;
+}
+[data-testid="stChatMessageContent"][aria-label="Chat message from assistant"] p:last-child { margin-bottom: 0 !important; }
+[data-testid="stChatMessageContent"][aria-label="Chat message from assistant"] li {
+  font-size: 13.5px; line-height: 1.7; color: var(--bp-body);
+}
+[data-testid="stChatMessageContent"][aria-label="Chat message from assistant"] strong { color: var(--bp-ink); }
+[data-testid="stChatMessageContent"][aria-label="Chat message from assistant"] code {
+  font-family: var(--bp-mono);
+  font-size: 12px;
+  background: #F1F6FD;
+  color: var(--bp-blue-deep);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+/* 自定义抬头 */
+.bp-head { display: flex; align-items: center; gap: 8px; margin: 0 0 2px 0; }
+.bp-avatar {
+  width: 26px; height: 26px; flex: none;
+  border-radius: 7px;
+  background: #E8F0FE;
+  border: 1px solid #CFDEF4;
+  color: var(--bp-blue);
+  display: grid; place-items: center;
+}
+.bp-name { font-size: 12px; font-weight: 700; color: #16283F; }
+.bp-role { font-family: var(--bp-mono); font-size: 7.5px; letter-spacing: 1.1px; color: #9AAEC6; }
+.bp-time { margin-left: auto; font-size: 9px; color: #A7B8CC; }
+
+/* 来源胶囊 */
+.bp-sources { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.bp-src {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-family: var(--bp-mono);
+  font-size: 8.5px; letter-spacing: .2px;
+  color: #4B6483;
+  background: #F6FAFF;
+  border: 1px solid var(--bp-line);
+  border-radius: 5px;
+  padding: 3px 7px;
+}
+.bp-src b { color: var(--bp-blue); font-weight: 700; }
+.bp-src .bp-score { color: #2E8B67; }
+
+/* “查看检索片段”做成文字链接 */
+[data-testid="stChatMessageContent"] [data-testid="stPopoverButton"] {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  min-height: 0 !important;
+  color: var(--bp-blue) !important;
+  font-family: var(--bp-mono);
+  font-size: 9px !important;
+  letter-spacing: .3px;
+}
+[data-testid="stChatMessageContent"] [data-testid="stPopoverButton"] p {
+  color: var(--bp-blue) !important;
+  font-size: 9px !important;
+  margin: 0 !important;
+}
+[data-testid="stChatMessageContent"] [data-testid="stPopoverButton"] [data-testid="stIconMaterial"] { display: none !important; }
+
+/* 思考中的小字 */
+.bp-thinking {
+  display: inline-flex; align-items: center; gap: 7px;
+  font-family: var(--bp-mono);
+  font-size: 10px; letter-spacing: .3px; color: var(--bp-faint);
+}
+
+/* ---------- 空状态 ---------- */
+.bp-empty { text-align: center; padding: 30px 0 6px; }
+.bp-empty-kicker {
+  font-family: var(--bp-mono);
+  font-size: 8.5px; letter-spacing: 1.6px; color: #93A7C0;
+}
+.bp-empty h3 { font-size: 17px; font-weight: 700; color: var(--bp-ink); margin: 9px 0 6px; }
+.bp-empty p { font-size: 12px; line-height: 1.7; color: var(--bp-muted); margin: 0; }
+.st-key-examples { margin-top: 16px; gap: 8px !important; }
+.st-key-examples [data-testid="stButton"] button {
+  width: 100%;
+  min-height: 36px !important;
+  padding: 6px 9px !important;
+  background: #F7FAFF !important;
+  border: 1px solid var(--bp-line) !important;
+  border-radius: 7px !important;
+  color: #1B2E49 !important;
+  font-size: 10.5px !important;
+  box-shadow: none !important;
+}
+.st-key-examples [data-testid="stButton"] button:hover {
+  border-color: #9DB8DD !important;
+  background: #EEF5FE !important;
+  color: var(--bp-blue) !important;
+}
+
+/* ---------- 上传首页 ---------- */
+.st-key-hero {
+  max-width: 620px !important;
+  margin: 44px auto 0 !important;
+  padding: 30px 34px 24px !important;
+  text-align: center;
+  background: #FFFFFF;
+  border: 1px solid #D8E2F2;
+  border-radius: 16px;
+  box-shadow: 0 20px 54px rgba(23, 52, 97, .08);
+  gap: 14px !important;
+}
+.bp-hero-icon {
+  width: 48px; height: 48px;
+  margin: 0 auto 14px;
+  border-radius: 12px;
+  background: #E8F0FE;
+  border: 1px solid #CFDEF4;
+  color: var(--bp-blue);
+  display: grid; place-items: center;
+}
+.bp-hero h2 { font-size: 20px; font-weight: 700; color: var(--bp-ink); margin: 0 0 8px; letter-spacing: .2px; }
+.bp-hero p { font-size: 12px; line-height: 1.7; color: var(--bp-muted); margin: 0; }
+.bp-hero-hint {
+  font-family: var(--bp-mono);
+  font-size: 8.5px; letter-spacing: .4px; color: #93A7C0; line-height: 1.7;
+}
+
+/* 文件上传框 */
+[data-testid="stFileUploaderDropzone"] {
+  background: #F7FAFF !important;
+  border: 1px dashed #B9CBE4 !important;
+  border-radius: 10px !important;
+  padding: 14px !important;
+}
+[data-testid="stFileUploaderDropzone"] button {
+  background: var(--bp-blue) !important;
+  color: #fff !important;
+  border: none !important;
+  border-radius: 6px !important;
+}
+[data-testid="stFileUploaderDropzone"] button p { color: #fff !important; }
+[data-testid="stFileUploaderDropzoneInstructions"] { color: var(--bp-muted) !important; }
+.st-key-hero [data-testid="stFileUploaderDropzone"] { padding: 18px !important; }
+.st-key-hero [data-testid="stFileUploader"] { margin: 2px 0 0; }
+.st-key-hero [data-testid="stWidgetLabel"] { display: none; }
+
+[data-testid="stPopoverBody"] {
+  background: var(--bp-sheet) !important;
+  border: 1px solid #D8E2F2 !important;
+  border-radius: 12px !important;
+  box-shadow: 0 18px 50px rgba(23, 52, 97, .16) !important;
+  padding: 14px !important;
+}
+[data-testid="stPopoverBody"] p { font-size: 12px; }
+
+/* ---------- 底部输入区 ---------- */
+[data-testid="stBottom"] {
+  background: transparent !important;
+  padding: 0 !important;
+  z-index: 20;
+}
+[data-testid="stBottom"] > div:first-child {
+  background: linear-gradient(180deg, rgba(252, 253, 255, 0), #FCFDFF 34%) !important;
+  padding-top: 20px;
+}
+[data-testid="stBottomBlockContainer"] {
+  padding: 0 24px 18px !important;
+  max-width: none !important;
+}
+[data-testid="stChatInput"] {
+  max-width: 800px;
+  margin: 0 auto;
+}
+[data-testid="stChatInput"] > div {
+  background: #FFFFFF !important;
+  border: 1px solid #C6D4E7 !important;
+  border-radius: 12px !important;
+  padding: 10px 10px 10px 16px !important;
+  box-shadow: 0 12px 30px rgba(23, 52, 97, .10) !important;
+}
+[data-testid="stChatInput"] textarea {
+  font-family: "Microsoft YaHei UI", "Microsoft YaHei", sans-serif !important;
+  font-size: 13px !important;
+  color: #1B2E49 !important;
+  caret-color: var(--bp-blue);
+}
+[data-testid="stChatInput"] textarea::placeholder { color: #93A7C0 !important; }
+[data-testid="stChatInputSubmitButton"] {
+  background: var(--bp-blue) !important;
+  color: #fff !important;
+  border-radius: 9px !important;
+  box-shadow: 0 7px 16px rgba(29, 78, 216, .25);
+}
+[data-testid="stChatInputSubmitButton"]:disabled {
+  background: #DCE6F2 !important;
+  color: #8FA3BC !important;
+  box-shadow: none;
+}
+[data-testid="stChatInputWaveform"] { display: none !important; }
+
+/* ---------- 其它控件 ---------- */
+[data-testid="stAlert"] {
+  border-radius: 10px !important;
+  border: 1px solid var(--bp-line) !important;
+  font-size: 12px;
+}
+[data-testid="stSpinner"] { color: var(--bp-muted); }
+[data-testid="stStatusWidget"] { border-radius: 10px; }
+
+/* 滚动条留白：最后一条消息不会被输入框挡住 */
+.st-key-chat > div:last-child { padding-bottom: 4px; }
+
+/* ---------- 小屏：取消悬浮框，铺满全屏 ---------- */
+@media (max-width: 900px) {
+  .stAppViewContainer {
+    top: 0 !important;
+    bottom: 0 !important;
+    width: 100% !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+  .st-key-chat { max-width: 100% !important; padding: 10px 14px 0 !important; }
+  .st-key-topbar { padding: 10px 14px !important; }
+  [data-testid="stChatInput"] { max-width: 100% !important; }
+  [data-testid="stBottomBlockContainer"] { padding: 0 14px 12px !important; }
+  .st-key-hero { margin: 24px 14px 0 !important; padding: 24px 18px 20px !important; }
+}
+
+@media (max-width: 720px) {
+  .bp-brand-sub { display: none !important; }
+  .bp-status { display: none !important; }
+  .st-key-doc_pop [data-testid="stPopoverButton"]::before { display: none !important; }
+  .st-key-doc_pop [data-testid="stPopoverButton"] p { max-width: 150px; }
+}
