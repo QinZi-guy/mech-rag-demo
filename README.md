@@ -1,3 +1,4 @@
+> 👉 **在线体验**：[点击打开](https://mech-rag-demo-csyrqz3r83mhtdv55wnnje.streamlit.app/)
 # 机械知识 AI 助手（RAG）
 
 用 **Streamlit + PyPDF2 + ChromaDB + 阿里云百炼 Embedding** 搭的一个极简 RAG 网页应用：
