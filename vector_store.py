@@ -123,7 +123,7 @@ def embed_texts(
 # 2. 建库：把 pdf_chunks 存进 ChromaDB
 # ---------------------------------------------------------------------------
 
-def _cache_signature(chunks, model) -> str:
+def _cache_signature(chunks, model, pages=None) -> str:
     """
     给这 3429 块算一个指纹。
     用途：下次打开网页时，如果 PDF 没变就直接复用已有数据库；
@@ -134,6 +134,9 @@ def _cache_signature(chunks, model) -> str:
     digest.update(str(len(chunks)).encode("utf-8"))
     for chunk in chunks:
         digest.update(chunk.encode("utf-8", errors="ignore"))
+    if pages:
+        # 页码变了（比如切块方式升级）也要重建，否则旧库没有页码 metadata
+        digest.update(",".join(str(p) for p in pages).encode("utf-8"))
     return digest.hexdigest()
 
 
@@ -147,6 +150,7 @@ def build_collection(
     force_rebuild: bool = False,
     on_progress=None,
     source_name: str = "",
+    pages=None,
 ):
     """
     把 chunks 存进 ChromaDB（持久化到 persist_dir 文件夹），返回 (collection, reused)。
@@ -166,7 +170,7 @@ def build_collection(
     """
     os.makedirs(persist_dir, exist_ok=True)
     client = chromadb.PersistentClient(path=persist_dir)   # 持久化模式：数据落在磁盘上
-    signature = _cache_signature(chunks, model)
+    signature = _cache_signature(chunks, model, pages)
 
     # 先看看有没有建过
     existing = None
@@ -214,7 +218,11 @@ def build_collection(
             ids=[f"chunk-{i}" for i in range(start, end)],
             documents=chunks[start:end],                       # 原文，检索时直接取回来
             embeddings=vectors[start:end],                     # 对应的向量
-            metadatas=[{"index": i} for i in range(start, end)],  # 记住它在原列表里的位置
+            # 记住块序号和页码，检索回来能标“第 X 页”
+            metadatas=[
+                {"index": i, "page": int(pages[i]) if pages else 0}
+                for i in range(start, end)
+            ],
         )
 
     # 写完立刻核对一遍，防止“看起来建好了、实际是空的”这种问题
@@ -314,6 +322,7 @@ def semantic_search(
             "score": round(1 - float(distance), 4),
             "distance": round(float(distance), 4),
             "index": int((metadata or {}).get("index", -1)),
+            "page": int((metadata or {}).get("page", 0)) or None,
             "chunk": document,
         })
     return hits
