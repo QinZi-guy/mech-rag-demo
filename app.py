@@ -25,6 +25,8 @@ from openai import OpenAI
 import PyPDF2
 
 import vector_store
+from chunking import extract_chunks_with_pages   # 逐页切块，保留页码
+from hybrid_search import rrf_fuse               # 语义 + 关键词 RRF 融合
 from retriever import search_chunks          # 关键词检索，留作对比 / 兜底
 
 # 切块大小：每块 500 字
@@ -151,24 +153,15 @@ def extract_chunks(pdf_bytes: bytes, chunk_size: int = CHUNK_SIZE):
     从上传的字节流里抽文字并切块。
     PyPDF2 可以直接读内存里的 BytesIO，不需要先存磁盘。
     """
-    reader = PyPDF2.PdfReader(io.BytesIO(pdf_bytes))
-    page_count = len(reader.pages)
-
-    full_text = ""
-    for page in reader.pages:
-        text = page.extract_text()
-        if text:
-            full_text += text + "\n"
-
-    chunks = [full_text[i:i + chunk_size] for i in range(0, len(full_text), chunk_size)]
-    return chunks, page_count
+    # 逐页切块，每块记住页码，来源能标“第 X 页”（旧版拼成整段会丢页码）
+    return extract_chunks_with_pages(pdf_bytes, chunk_size=chunk_size)
 
 
 # ===========================================================================
 # 5. 向量库：@st.cache_resource 保证同一份文档只建一次
 # ===========================================================================
 @st.cache_resource(show_spinner=False)
-def get_vector_collection(chunks, api_key, model, persist_dir, rebuild_version, source_name):
+def get_vector_collection(chunks, pages, api_key, model, persist_dir, rebuild_version, source_name):
     """
     返回 ChromaDB 的 collection（持久化在 persist_dir 文件夹里）。
 
@@ -190,6 +183,7 @@ def get_vector_collection(chunks, api_key, model, persist_dir, rebuild_version, 
         force_rebuild=rebuild_version > 0,
         on_progress=on_progress,
         source_name=source_name,
+        pages=pages,
     )
 
     progress_bar.empty()
@@ -225,6 +219,9 @@ SYSTEM_PROMPT = """你是一名机械专业助手，正在陪用户阅读资料�
 4. 公式写成普通文本，例如“Re = v × d / ν”，并逐条说明每个符号的含义和单位。
 5. 不要使用 LaTeX，公式里不要出现反斜杠命令或 $ 符号，否则页面会显示成乱码。
 6. 如果用户只是闲聊，可以简单回应一句，再引导他回到资料内容上。
+7. 每条来自资料的事实，句末必须内联标注出处片段编号，格式如 [片段1]、[片段2]，
+   编号与【本轮参考资料】里的片段编号一一对应；一句话用了多个片段就并列标注。
+   资料中未提及的内容不要标注，也不要编造编号。
 """
 
 _THREAD_HINTS = ("它", "这个", "那个", "上述", "上面", "前面", "刚才",
@@ -287,7 +284,9 @@ def build_api_messages(question, hits, history, source_name):
         系统提示 + 最近几轮对话 + 本轮“资料 + 问题”
     """
     context = "\n\n".join(
-        f'【片段 {i} · {hit["ref"]} · {hit["kind"]} {hit["score"]}】\n{hit["chunk"]}'
+        f'【片段{i} · {hit["ref"]}'
+        + (f' · 第{hit["page"]}页' if hit.get("page") else "")
+        + f' · {hit["kind"]} {hit["score"]}】\n{hit["chunk"]}'
         for i, hit in enumerate(hits, 1)
     )
     messages = [{"role": "system", "content": SYSTEM_PROMPT.format(source=source_name)}]
@@ -468,9 +467,11 @@ def render_topbar(pdf_name=None, chunk_count=0, has_pdf=False):
                 if DASHSCOPE_KEY:
                     mode = st.radio(
                         "检索方式",
-                        ["语义检索（ChromaDB）", "关键词检索（旧版）"],
+                        ["混合检索（语义+关键词）", "语义检索（ChromaDB）",
+                         "关键词检索（旧版）"],
                         key="mode_radio",
-                        help="语义检索理解意思；关键词检索只看字面重合。",
+                        help="混合检索把语义和关键词两路结果用 RRF 融合，"
+                             "默认推荐；语义理解意思，关键词看字面重合。",
                     )
                 else:
                     mode = "关键词检索（旧版）"
@@ -510,6 +511,7 @@ def keyword_hits(question, k):
         {
             "chunk": hit["chunk"],
             "index": hit["index"],
+            "page": pdf_pages[hit["index"]] if pdf_pages else None,
             "score": hit["score"],
             "ref": _ref("KEY", hit["index"]),
             "kind": "关键词得分",
@@ -518,24 +520,41 @@ def keyword_hits(question, k):
     ]
 
 
+def semantic_hits(question, k):
+    """语义检索，返回带统一字段的列表。"""
+    embed_client = get_embedding_client(DASHSCOPE_KEY)
+    raw = vector_store.semantic_search(
+        collection, embed_client, question, top_k=k
+    )
+    return [
+        {
+            "chunk": hit["chunk"],
+            "index": hit["index"],
+            "page": hit.get("page"),
+            "score": hit["score"],
+            "ref": _ref("REF", hit["index"]),
+            "kind": "相似度",
+        }
+        for hit in raw
+    ]
+
+
 def retrieve(question, k):
-    """语义检索（不可用时由调用方退回关键词检索）。"""
-    if collection is not None:
-        embed_client = get_embedding_client(DASHSCOPE_KEY)
-        raw = vector_store.semantic_search(
-            collection, embed_client, question, top_k=k
-        )
-        return [
-            {
-                "chunk": hit["chunk"],
-                "index": hit["index"],
-                "score": hit["score"],
-                "ref": _ref("REF", hit["index"]),
-                "kind": "相似度",
-            }
-            for hit in raw
-        ]
-    return keyword_hits(question, k)
+    """按界面选的模式检索；混合模式两路各取一批再 RRF 融合。"""
+    if collection is None or mode.startswith("关键词"):
+        return keyword_hits(question, k)
+    if mode.startswith("语义"):
+        return semantic_hits(question, k)
+    # 混合：每路多取一些候选，融合后截断到 k，两路都靠前的块胜出
+    pool = max(k * 3, 10)
+    fused = rrf_fuse(
+        [semantic_hits(question, pool), keyword_hits(question, pool)],
+        top_k=k,
+    )
+    for hit in fused:
+        hit["ref"] = _ref("REF", hit["index"])
+        hit["kind"] = "融合分"
+    return fused
 
 
 def stream_chat(api_messages, placeholder):
@@ -574,7 +593,8 @@ def render_sources(sources, key):
 
     chips = "".join(
         f'<span class="bp-src"><b>{s.get("ref", "SRC")}</b>'
-        f'<span class="bp-score">{float(s.get("score", 0)):.2f}</span></span>'
+        + (f'<span class="bp-score">第{s["page"]}页</span>' if s.get("page") else "")
+        + f'<span class="bp-score">{float(s.get("score", 0)):.2f}</span></span>'
         for s in sources
     )
     st.markdown(f'<div class="bp-sources">{chips}</div>', unsafe_allow_html=True)
@@ -582,7 +602,9 @@ def render_sources(sources, key):
     with st.popover("查看检索片段", key=f"src_pop_{key}"):
         for source in sources:
             st.caption(
-                f'{source.get("ref", "")} · {source.get("kind", "相似度")} '
+                f'{source.get("ref", "")}'
+                + (f' · 第{source["page"]}页' if source.get("page") else "")
+                + f' · {source.get("kind", "相似度")} '
                 f'{float(source.get("score", 0)):.2f}'
             )
             st.text(source.get("chunk", ""))
@@ -640,6 +662,7 @@ def answer_question(question, history_before):
                 "kind": hit["kind"],
                 "chunk": hit["chunk"],
                 "index": hit["index"],
+                "page": hit.get("page"),
             }
             for hit in hits
         ]
@@ -737,7 +760,7 @@ if not pdf_bytes:
 # ---- 解析 PDF ----
 try:
     with st.spinner("正在解析 PDF…"):
-        pdf_chunks, page_count = extract_chunks(pdf_bytes, CHUNK_SIZE)
+        pdf_chunks, pdf_pages, page_count = extract_chunks(pdf_bytes, CHUNK_SIZE)
 except Exception as error:                  # noqa: BLE001
     st.session_state["pdf_bad_id"] = st.session_state.get("pdf_upload_id")
     st.session_state["pdf_error"] = f"❌ 这个文件不是有效的 PDF，或者已经损坏：{error}"
@@ -788,12 +811,13 @@ collection = None
 with st.container(key="chat"):
     build_slot = st.empty()
 
-    if DASHSCOPE_KEY and mode.startswith("语义"):
+    if DASHSCOPE_KEY and not mode.startswith("关键词"):
         status_slot.markdown(status_html("INDEXING…", "busy"), unsafe_allow_html=True)
         try:
             with build_slot.container():
                 collection = get_vector_collection(
                     pdf_chunks,
+                    pdf_pages,
                     DASHSCOPE_KEY,
                     vector_store.EMBEDDING_MODEL,
                     vector_store.DEFAULT_PERSIST_DIR,
