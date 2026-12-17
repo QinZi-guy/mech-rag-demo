@@ -160,3 +160,5 @@ streamlit run app.py
 
 **Q：扫描版 PDF 抽不出文字**
 `extract_text()` 对图片型 PDF 无效，页面会给出提示，需要先做 OCR。
+
+WorkBuddy 接力测试 2026-12-18
